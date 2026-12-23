@@ -62,6 +62,16 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Cache Gradle packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/package.json') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
       - name: Install dependencies
         working-directory: ${{ env.WORK_DIR }}
         run: npm install
@@ -75,12 +85,13 @@ jobs:
             node scripts/patch-android.js
           fi
           npx cap sync android
+          sed -i 's|mavenCentral()|maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }\n        mavenCentral()|g' android/build.gradle
 
       - name: Build Debug APK
         working-directory: ${{ env.WORK_DIR }}/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --max-workers=2 || (sleep 15 && ./gradlew assembleDebug --max-workers=2)
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
