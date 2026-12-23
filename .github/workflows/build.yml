@@ -15,26 +15,25 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Detect and Unzip Uploaded Project ZIP
+      - name: Detect and Unzip Latest Project ZIP
         run: |
           set -e
           ZIP_FILE=""
-          if [ -f "LifeOS-v2.zip" ]; then
-            ZIP_FILE="LifeOS-v2.zip"
-          else
-            LATEST_TS=0
-            for f in *.zip; do
-              [ -e "$f" ] || continue
-              TS=$(git log -1 --format="%ct" -- "$f" 2>/dev/null || echo 0)
-              if [ "$TS" -ge "$LATEST_TS" ]; then
-                LATEST_TS=$TS
-                ZIP_FILE="$f"
-              fi
-            done
-          fi
+          LATEST_TS=-1
+          for f in *.zip; do
+            [ -e "$f" ] || continue
+            TS=$(git log -1 --format="%ct" -- "$f" 2>/dev/null || echo 0)
+            TS=${TS:-0}
+            if [ "$TS" -gt "$LATEST_TS" ]; then
+              LATEST_TS=$TS
+              ZIP_FILE="$f"
+            elif [ "$TS" -eq "$LATEST_TS" ] && [ "$f" = "LifeOS-v3.zip" ]; then
+              ZIP_FILE="$f"
+            fi
+          done
 
           if [ -n "$ZIP_FILE" ]; then
-            echo "Found ZIP file: $ZIP_FILE -> Extracting..."
+            echo "Found latest ZIP file: $ZIP_FILE -> Extracting..."
             rm -rf _unzipped
             mkdir -p _unzipped
             unzip -qo "$ZIP_FILE" -d _unzipped
@@ -67,7 +66,7 @@ jobs:
         working-directory: ${{ env.WORK_DIR }}
         run: npm install
 
-      - name: Generate Android project & inject Auto-Detect plugin
+      - name: Generate Android project & inject Native Plugins
         working-directory: ${{ env.WORK_DIR }}
         run: |
           rm -rf android
@@ -86,5 +85,5 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Life-OS-v2-APK
+          name: Life-OS-v3-APK
           path: ${{ env.WORK_DIR }}/android/app/build/outputs/apk/debug/app-debug.apk
