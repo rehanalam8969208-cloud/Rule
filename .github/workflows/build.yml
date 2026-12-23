@@ -1,8 +1,8 @@
-name: Build Android APK
+name: Build Life OS APK (Auto-Unzip)
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
@@ -12,11 +12,50 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Setup Node.js
+      - name: Detect and Unzip Uploaded Project ZIP
+        run: |
+          set -e
+          ZIP_FILE=""
+          if [ -f "LifeOS-v2.zip" ]; then
+            ZIP_FILE="LifeOS-v2.zip"
+          else
+            LATEST_TS=0
+            for f in *.zip; do
+              [ -e "$f" ] || continue
+              TS=$(git log -1 --format="%ct" -- "$f" 2>/dev/null || echo 0)
+              if [ "$TS" -ge "$LATEST_TS" ]; then
+                LATEST_TS=$TS
+                ZIP_FILE="$f"
+              fi
+            done
+          fi
+
+          if [ -n "$ZIP_FILE" ]; then
+            echo "Found ZIP file: $ZIP_FILE -> Extracting..."
+            rm -rf _unzipped
+            mkdir -p _unzipped
+            unzip -qo "$ZIP_FILE" -d _unzipped
+            PKG_PATH=$(find _unzipped -maxdepth 4 -name "package.json" | head -n 1)
+            if [ -z "$PKG_PATH" ]; then
+              echo "ERROR: package.json not found inside $ZIP_FILE"
+              exit 1
+            fi
+            WORK_DIR=$(dirname "$PKG_PATH")
+          else
+            echo "No ZIP file in root -> Building directly from repository files."
+            WORK_DIR="."
+          fi
+
+          echo "Building from directory: $WORK_DIR"
+          echo "WORK_DIR=$WORK_DIR" >> $GITHUB_ENV
+
+      - name: Setup Node.js 20
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: '20'
 
       - name: Setup Java 21
         uses: actions/setup-java@v4
@@ -25,21 +64,27 @@ jobs:
           java-version: '21'
 
       - name: Install dependencies
+        working-directory: ${{ env.WORK_DIR }}
         run: npm install
 
-      - name: Generate Android project & sync
+      - name: Generate Android project & inject Auto-Detect plugin
+        working-directory: ${{ env.WORK_DIR }}
         run: |
+          rm -rf android
           npx cap add android
+          if [ -f "scripts/patch-android.js" ]; then
+            node scripts/patch-android.js
+          fi
           npx cap sync android
 
       - name: Build Debug APK
+        working-directory: ${{ env.WORK_DIR }}/android
         run: |
-          cd android
           chmod +x gradlew
           ./gradlew assembleDebug
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Life-OS-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: Life-OS-v2-APK
+          path: ${{ env.WORK_DIR }}/android/app/build/outputs/apk/debug/app-debug.apk
